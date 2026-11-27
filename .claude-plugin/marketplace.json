@@ -1,0 +1,7 @@
+{
+  "name": "claude-notes",
+  "owner": { "name": "OtecSergij" },
+  "plugins": [
+    { "name": "notes", "source": "./", "description": "Заметки на потом" }
+  ]
+}

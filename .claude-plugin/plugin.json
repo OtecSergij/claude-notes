@@ -1,0 +1,15 @@
+{
+  "name": "notes",
+  "version": "0.15.0",
+  "description": "Личные заметки «на потом» в строке над полем ввода. Хранятся в ~/.claude/notes.md и не уходят модели.",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "showButton": {
+      "type": "string",
+      "title": "Когда показывать кнопку",
+      "description": "always — всегда, with-notes — только когда есть заметки",
+      "options": ["always", "with-notes"],
+      "default": "always"
+    }
+  }
+}
