@@ -210,15 +210,19 @@ const joined = (node: unknown): string =>
     ? String(node)
     : ((node as { children?: unknown[] }).children ?? []).map(joined).join('')
 
+// The folded row's ≡ is plain; the header's has a background.
 const label = async (ui: Mounted): Promise<string | undefined> => {
-  if ((await ui.find({ key: 'fold:toggle' })) === undefined) return undefined
+  if ((await ui.find({ key: 'toggle' }))?.props.plain !== true) return undefined
   const shown = await ui.find({ type: 'Text' })
 
   return shown === undefined ? undefined : joined(shown)
 }
 
-const chevron = async (ui: Mounted): Promise<unknown> =>
-  (await ui.find({ key: 'head:toggle' }))?.props.label
+const panelOpen = async (ui: Mounted): Promise<boolean> => {
+  const toggle = await ui.find({ key: 'toggle' })
+
+  return toggle !== undefined && toggle.props.plain === undefined
+}
 
 const texts = async (ui: Mounted): Promise<string[]> =>
   (await ui.findAll({ type: 'Text' })).map(text => text.text)
@@ -373,7 +377,7 @@ const scroll = ($: Engine, move: { offset: number; by: number }) =>
   })
 
 for (const surface of SURFACES) {
-  test(`the folded row is the counts, then + and ∧, in any mode (${surface})`, async ($, on) => {
+  test(`the folded row is the counts, then + and ≡, in any mode (${surface})`, async ($, on) => {
     world(on, MIXED)
     const ui = await start($, surface)
     expect((await ui.find({ type: 'Box' }))?.props).toMatchObject({
@@ -387,14 +391,14 @@ for (const surface of SURFACES) {
       button.props.plain,
     ])
     expect(folded).toEqual([
-      ['fold:add', '+', undefined],
-      ['fold:toggle', '∧', undefined],
+      ['fold:add', '+', true],
+      ['toggle', '≡', true],
     ])
     expect(await label(ui)).toBe('Заметки. В этой сессии: 2. В проекте: 3')
 
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: 'mode:project' })
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await label(ui)).toBe('Заметки. В этой сессии: 2. В проекте: 3')
     await ui.unmount()
   })
@@ -403,7 +407,7 @@ for (const surface of SURFACES) {
     world(on, OTHERS_ONLY)
     const ui = await start($, surface)
     expect(await label(ui)).toBe('Заметки. В проекте: 1')
-    expect((await ui.find({ key: 'fold:toggle' }))?.props.label).toBe('∧')
+    expect((await ui.find({ key: 'toggle' }))?.props.label).toBe('≡')
     expect((await ui.find({ key: 'fold:add' }))?.props.label).toBe('+')
     await ui.unmount()
   })
@@ -469,7 +473,7 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`the folded + and ∧ have a background and the header's gap between them (${surface})`, async ($, on) => {
+  test(`the folded + and ≡ have no background and the header's gap between them (${surface})`, async ($, on) => {
     world(on, MIXED)
     const ui = await start($, surface)
     expect((await ui.find({ type: 'Box' }))?.children[1]).toMatchObject({
@@ -477,20 +481,20 @@ for (const surface of SURFACES) {
       props: { flexDirection: 'row', gap: 1 },
       children: [
         { type: 'Button', props: { key: 'fold:add', label: '+' } },
-        { type: 'Button', props: { key: 'fold:toggle', label: '∧' } },
+        { type: 'Button', props: { key: 'toggle', label: '≡' } },
       ],
     })
-    expect((await ui.find({ key: 'fold:add' }))?.props.plain).toBeUndefined()
-    expect((await ui.find({ key: 'fold:toggle' }))?.props.plain).toBeUndefined()
+    expect((await ui.find({ key: 'fold:add' }))?.props.plain).toBe(true)
+    expect((await ui.find({ key: 'toggle' }))?.props.plain).toBe(true)
 
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect((await ui.find({ type: 'Box' }))?.children[0]).toMatchObject({
       children: [
         { type: 'Box' },
         {
           type: 'Box',
           props: { flexDirection: 'row', gap: 1 },
-          children: [{ props: { key: 'head:add' } }, { props: { key: 'head:toggle' } }],
+          children: [{ props: { key: 'head:add' } }, { props: { key: 'toggle' } }],
         },
       ],
     })
@@ -500,7 +504,7 @@ for (const surface of SURFACES) {
   test(`the rule alone parts the header from the list, with no gap or padding (${surface})`, async ($, on) => {
     world(on, MIXED)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const panel = await ui.find({ type: 'Box' })
     expect(panel?.props.gap).toBeUndefined()
     expect(panel?.props.paddingTop).toBeUndefined()
@@ -517,17 +521,17 @@ for (const surface of SURFACES) {
     async ($, on) => {
       const { disk } = world(on, OTHERS_ONLY)
       const ui = await start($, surface)
-      expect(await ui.find({ key: 'fold:toggle' })).toBeUndefined()
+      expect(await ui.find({ key: 'toggle' })).toBeUndefined()
       expect(await ui.find({ key: 'fold:add' })).toBeUndefined()
       expect(await ui.find({ type: 'Text', text: 'engine' })).toBeDefined()
 
       const opened = await command($, '')
       expect(opened.text).toBe('Панель заметок открыта')
-      expect(await chevron(ui)).toBe('∨')
+      expect(await panelOpen(ui)).toBe(true)
       expect(await theField(ui)).toBeUndefined()
 
-      await ui.press({ key: 'head:toggle' })
-      expect(await ui.find({ key: 'fold:toggle' })).toBeUndefined()
+      await ui.press({ key: 'toggle' })
+      expect(await ui.find({ key: 'toggle' })).toBeUndefined()
 
       await command($, 'Своя')
       expect(await label(ui)).toBe('Заметки. В этой сессии: 1. В проекте: 2')
@@ -537,10 +541,10 @@ for (const surface of SURFACES) {
     },
   )
 
-  test(`the header has Сессия and Проект, + and ∨ on the right (${surface})`, async ($, on) => {
+  test(`the header has Сессия and Проект, + and ≡ on the right; only ≡ has a background (${surface})`, async ($, on) => {
     world(on, MIXED)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await ui.find({ key: 'mode' })).toBeUndefined()
     expect((await ui.find({ key: 'mode:session' }))?.props).toMatchObject({
       label: 'Сессия',
@@ -553,14 +557,14 @@ for (const surface of SURFACES) {
     const head = (await ui.find({ type: 'Box' }))?.children[0]
     expect(head).toMatchObject({ props: { justifyContent: 'space-between' } })
     const add = await ui.find({ key: 'head:add' })
-    const fold = await ui.find({ key: 'head:toggle' })
+    const fold = await ui.find({ key: 'toggle' })
     expect(add?.props).toMatchObject({ label: '+' })
-    expect(add?.props.plain).toBeUndefined()
-    expect(fold?.props.label).toBe('∨')
+    expect(add?.props.plain).toBe(true)
+    expect(fold?.props.label).toBe('≡')
     expect(fold?.props.plain).toBeUndefined()
     expect(fold?.props.role).toBeUndefined()
     const buttons = (await ui.findAll({ type: 'Button' })).map(button => button.key)
-    expect(buttons.slice(0, 4)).toEqual(['mode:session', 'mode:project', 'head:add', 'head:toggle'])
+    expect(buttons.slice(0, 4)).toEqual(['mode:session', 'mode:project', 'head:add', 'toggle'])
     expect(await ui.find({ type: 'Text', text: 'Чужая заметка' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'Починка' })).toBeUndefined()
 
@@ -576,23 +580,23 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`the header's buttons read Сессия, Проект, + and ∨, with no counts (${surface})`, async ($, on) => {
+  test(`the header's buttons read Сессия, Проект, + and ≡, with no counts (${surface})`, async ($, on) => {
     world(on, MIXED)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const head = async () =>
       (await ui.findAll({ type: 'Button' })).slice(0, 4).map(button => button.props.label)
-    expect(await head()).toEqual(['Сессия', 'Проект', '+', '∨'])
+    expect(await head()).toEqual(['Сессия', 'Проект', '+', '≡'])
 
     await ui.press({ key: 'mode:project' })
-    expect(await head()).toEqual(['Сессия', 'Проект', '+', '∨'])
+    expect(await head()).toEqual(['Сессия', 'Проект', '+', '≡'])
     await ui.unmount()
   })
 
-  test(`∧ opens the panel with no field, and with no notes only Заметок нет under the header (${surface})`, async ($, on) => {
+  test(`≡ opens the panel with no field, and with no notes only Заметок нет under the header (${surface})`, async ($, on) => {
     world(on, OTHERS_ONLY)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect((await ui.find({ key: 'mode:session' }))?.props.label).toBe('Сессия')
     expect((await ui.find({ key: 'mode:project' }))?.props.label).toBe('Проект')
     expect(await texts(ui)).toEqual(['Заметок нет'])
@@ -607,7 +611,7 @@ for (const surface of SURFACES) {
   test(`+ puts an empty field first in the list, ✕ and ✓ under it never dim (${surface})`, async ($, on) => {
     const { disk } = world(on, MIXED)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: 'mode:project' })
     await ui.press({ key: 'head:add' })
     expect(disk.toasts).toEqual([])
@@ -639,13 +643,14 @@ for (const surface of SURFACES) {
       { type: 'Input' },
       {
         type: 'Box',
-        props: { flexDirection: 'row', justifyContent: 'flex-end', gap: 1 },
+        props: { flexDirection: 'row', justifyContent: 'flex-end' },
         children: [
           { type: 'Button', props: { key: 'field:reset', label: '✕', plain: true } },
           { type: 'Button', props: { key: 'field:save', label: '✓', plain: true } },
         ],
       },
     ])
+    expect(row?.children[1]).not.toHaveProperty(['props', 'gap'])
     expect((await ui.find({ key: 'field:reset' }))?.props.plain).toBe(true)
     expect((await ui.find({ key: 'field:save' }))?.props.plain).toBe(true)
     await undimmed(ui)
@@ -658,7 +663,7 @@ for (const surface of SURFACES) {
   test(`typing writes no state and never redraws the field's value (${surface})`, async ($, on) => {
     const { disk } = world(on)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: 'head:add' })
     const key = await fieldKey(ui)
 
@@ -687,7 +692,7 @@ for (const surface of SURFACES) {
   test(`✓ and Enter save a new note on top and close the field (${surface})`, async ($, on) => {
     const { disk } = world(on)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
 
     await ui.press({ key: 'head:add' })
     await typeIn(ui, '  Купить молоко  ')
@@ -705,7 +710,7 @@ for (const surface of SURFACES) {
     expect(await rowsShown(ui)).toEqual(['Второе', 'Купить молоко'])
     expect((await ui.find({ key: 'mode:session' }))?.props.label).toBe('Сессия')
 
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await label(ui)).toBe('Заметки. В этой сессии: 2. В проекте: 2')
     await ui.unmount()
   })
@@ -714,7 +719,7 @@ for (const surface of SURFACES) {
     const initial = [project(), '', header('Починка'), '- [ ] Первая', '- [ ] Вторая', ''].join('\n')
     const { disk } = world(on, initial)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const puts = disk.puts()
 
     await ui.press({ key: 'head:add' })
@@ -761,7 +766,7 @@ for (const surface of SURFACES) {
     const initial = [project(), '', header('Починка'), '- [ ] Первая', '- [ ] Вторая', ''].join('\n')
     const { disk } = world(on, initial)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const puts = disk.puts()
 
     await ui.press({ key: 'head:add' })
@@ -801,7 +806,7 @@ for (const surface of SURFACES) {
     const initial = [project(), '', header('Починка'), '- [ ] Первая', ''].join('\n')
     const { disk } = world(on, initial)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const puts = disk.puts()
 
     await ui.press({ key: 'head:add' })
@@ -834,7 +839,7 @@ for (const surface of SURFACES) {
     const initial = [project(), '', header('Починка'), '- [ ] Первая', '- [ ] Вторая', '- [ ] Третья', ''].join('\n')
     const { disk } = world(on, initial)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
 
     await ui.press({ key: await keyOf(ui, 'edit:', 1) })
     expect(disk.toasts).toEqual([])
@@ -866,26 +871,26 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`folding keeps the field; ∧ brings it back with the text (${surface})`, async ($, on) => {
+  test(`folding keeps the field; ≡ brings it back with the text (${surface})`, async ($, on) => {
     const { disk } = world(on, [project(), '', header('Починка'), '- [ ] Первая', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: 'head:add' })
     const first = await fieldKey(ui)
     await typeIn(ui, 'Не забыть')
 
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await theField(ui)).toBeUndefined()
     expect(await label(ui)).toBe('Заметки. В этой сессии: 1. В проекте: 1')
 
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const back = await fieldKey(ui)
     expect(back).not.toBe(first)
     expect(await fieldValue(ui)).toBe('Не забыть')
     await undimmed(ui)
     expect(await rowsShown(ui)).toEqual(['[field]', 'Первая'])
 
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     await command($, '')
     expect(await fieldValue(ui)).toBe('Не забыть')
     expect(await fieldKey(ui)).not.toBe(back)
@@ -898,8 +903,8 @@ for (const surface of SURFACES) {
 
     await ui.press({ key: await keyOf(ui, 'edit:', 1) })
     await typeIn(ui, 'Первая\nправка')
-    await ui.press({ key: 'head:toggle' })
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await fieldValue(ui)).toBe('Первая\nправка')
     expect(await rowsShown(ui)).toEqual(['Не забыть', '[field]'])
     await undimmed(ui)
@@ -912,14 +917,14 @@ for (const surface of SURFACES) {
     const reads = disk.reads
     await ui.press({ key: 'fold:add' })
     expect(disk.toasts).toEqual([])
-    expect(await chevron(ui)).toBe('∨')
+    expect(await panelOpen(ui)).toBe(true)
     expect(disk.reads).toBe(reads + 1)
     expect(await rowsShown(ui)).toEqual(['[field]', 'Своя первая', 'Своя вторая'])
     expect((await theField(ui))?.props).toMatchObject({ value: '', placeholder: 'Новая заметка' })
     await typeIn(ui, 'Старый черновик')
 
     await ui.press({ key: 'mode:project' })
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: 'fold:add' })
     expect(await rowsShown(ui)).toEqual([
       '[field]',
@@ -944,7 +949,7 @@ for (const surface of SURFACES) {
       return { isFilled: true }
     })
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
 
     await ui.press({ key: 'head:add' })
     await enter(ui, '\r\n Купить:  \r\n  - молоко\n\nи позвонить \n\n')
@@ -978,7 +983,7 @@ for (const surface of SURFACES) {
   test(`a note row is →, then its text, then ✎ and ✕, with no ☐ (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const row = await firstRow(ui)
     expect(row?.props).toMatchObject({ flexDirection: 'row', gap: 1 })
     const children = (row?.children ?? []) as Drawn[]
@@ -1007,7 +1012,7 @@ for (const surface of SURFACES) {
       ].join('\n'),
     )
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const column = (await firstRow(ui))?.children?.[1] as Drawn | undefined
     const lines = (column?.children ?? []) as Drawn[]
     expect(lines.map(line => [line.type, line.props.wrap])).toEqual(
@@ -1042,7 +1047,7 @@ for (const surface of SURFACES) {
   test(`✎ and ✕ share a row Box with no gap, ✕ last (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const right = (await firstRow(ui))?.children?.[2] as Drawn | undefined
     expect(right?.type).toBe('Box')
     expect(right?.props).toEqual({ flexDirection: 'row' })
@@ -1056,7 +1061,7 @@ for (const surface of SURFACES) {
   test(`→, ✎ and ✕ are dim (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     for (const prefix of ['fill:', 'edit:', 'done:']) {
       expect((await ui.find({ key: await keyOf(ui, prefix) }))?.props.dimColor).toBe(true)
     }
@@ -1066,7 +1071,7 @@ for (const surface of SURFACES) {
   test(`a multi-line note row keeps its buttons at the top (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', '  и купить хлеб', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect((await firstRow(ui))?.props.alignItems).toBe('flex-start')
     await ui.unmount()
   })
@@ -1074,7 +1079,7 @@ for (const surface of SURFACES) {
   test(`after ✕ the row holds only ↺, flush right where ✕ was (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'done:') })
     const row = await firstRow(ui)
     expect(row).toMatchObject({
@@ -1092,7 +1097,7 @@ for (const surface of SURFACES) {
     const initial = [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n')
     const { disk, clock } = world(on, initial)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
 
     await ui.press({ key: await keyOf(ui, 'done:') })
     expect(await ui.find({ type: 'Text', text: 'Позвонить' })).toBeUndefined()
@@ -1113,7 +1118,7 @@ for (const surface of SURFACES) {
 
     await clock.advance(6000)
     expect(disk.text()).toBe(initial)
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await label(ui)).toBe('Заметки. В этой сессии: 1. В проекте: 1')
     await ui.unmount()
   })
@@ -1121,7 +1126,7 @@ for (const surface of SURFACES) {
   test(`↺ is bare (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'done:') })
     expect((await ui.find({ key: await keyOf(ui, 'undo:') }))?.props).toMatchObject({
       label: '↺',
@@ -1133,7 +1138,7 @@ for (const surface of SURFACES) {
   test(`↺ is not dim (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'done:') })
     expect((await ui.find({ key: await keyOf(ui, 'undo:') }))?.props).not.toHaveProperty('dimColor')
     await ui.unmount()
@@ -1159,7 +1164,7 @@ for (const surface of SURFACES) {
     ].join('\n')
     const { disk, clock } = world(on, initial)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
 
     await ui.press({ key: await keyOf(ui, 'done:') })
     await clock.advance(4999)
@@ -1206,7 +1211,7 @@ for (const surface of SURFACES) {
   test(`the last note of a project takes its headers with it (${surface})`, async ($, on) => {
     const { disk, clock } = world(on, [project(), '', header('Починка'), '- [ ] Одна', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'done:') })
     await clock.advance(5000)
     expect(disk.text()).toBe('')
@@ -1217,7 +1222,7 @@ for (const surface of SURFACES) {
     const initial = [project(), '', header('Починка'), '- [ ] Дубль', '- [ ] Дубль', ''].join('\n')
     const { disk } = world(on, initial)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'edit:', 1) })
     await typeIn(ui, 'Дубль второй')
     await command($, 'Дубль')
@@ -1234,7 +1239,7 @@ for (const surface of SURFACES) {
   test(`a rule parts every two rows of the list and tops the first, none last (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Одна', '- [ ] Две', '- [ ] Три', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await listRows(ui)).toEqual(['---', 'Одна', '---', 'Две', '---', 'Три'])
     const rules = await ui.findAll({ type: 'Markdown' })
     expect(rules.map(rule => rule.props.text)).toEqual(['---', '---', '---'])
@@ -1254,7 +1259,7 @@ for (const surface of SURFACES) {
   test(`a rule tops the list, and with no notes and no field Заметок нет is under it (${surface})`, async ($, on) => {
     world(on, OTHERS_ONLY)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await listRows(ui)).toEqual(['---', 'Заметок нет'])
 
     await ui.press({ key: 'mode:project' })
@@ -1269,7 +1274,7 @@ for (const surface of SURFACES) {
   test(`Заметок нет stands centred and dim, a line clear of the rule and the bottom (${surface})`, async ($, on) => {
     world(on, OTHERS_ONLY)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const list = (await ui.find({ type: 'Box' }))?.children[1] as Drawn | undefined
     const empty = list?.children?.[1] as Drawn | undefined
     expect(empty?.props).toEqual({
@@ -1284,7 +1289,7 @@ for (const surface of SURFACES) {
   test(`Заметок нет gives way to the field and to ↺, and comes back after (${surface})`, async ($, on) => {
     const { clock } = world(on, [project(), '', header('Починка'), '- [ ] Одна', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'done:') })
     expect(await listRows(ui)).toEqual(['---', '↺'])
     await clock.advance(5000)
@@ -1300,7 +1305,7 @@ for (const surface of SURFACES) {
   test(`in Проект an empty row, not a rule, parts a session's title from the rows next to it (${surface})`, async ($, on) => {
     world(on, MIXED)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: 'mode:project' })
     const sessions = ['# Вчерашняя', SPACE, 'Чужая заметка', SPACE, '# Починка', SPACE, 'Своя первая', '---', 'Своя вторая']
     expect(await listRows(ui)).toEqual(['---', ...sessions])
@@ -1314,23 +1319,23 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`the folded buttons have a background, the open panel's are bare only on the notes and under the field (${surface})`, async ($, on) => {
+  test(`the folded buttons are bare, and in the open panel only ≡ and the modes have a background (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Одна', '- [ ] Две', '- [ ] Три', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const bare = async () =>
       (await ui.findAll({ type: 'Button' }))
         .filter(button => button.props.plain === true)
         .map(button => String(button.props.label))
         .sort()
-    expect(await bare()).toEqual(['→', '→', '→', '✎', '✎', '✎', '✕', '✕', '✕'].sort())
+    expect(await bare()).toEqual(['+', '→', '→', '→', '✎', '✎', '✎', '✕', '✕', '✕'].sort())
 
     await ui.press({ key: 'head:add' })
-    expect(await bare()).toEqual(['→', '→', '→', '✎', '✎', '✎', '✕', '✕', '✕', '✕', '✓'].sort())
+    expect(await bare()).toEqual(['+', '→', '→', '→', '✎', '✎', '✎', '✕', '✕', '✕', '✕', '✓'].sort())
 
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await theField(ui)).toBeUndefined()
-    expect(await bare()).toEqual([])
+    expect(await bare()).toEqual(['+', '≡'].sort())
     expect(await label(ui)).toBe('Заметки. В этой сессии: 3. В проекте: 3')
     await ui.unmount()
   })
@@ -1346,7 +1351,7 @@ for (const surface of SURFACES) {
     expect(disk.reads).toBe(atStart)
     expect(await label(ui)).toBe('Заметки. В этой сессии: 1. В проекте: 1')
 
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(disk.reads).toBe(atStart + 1)
     expect(await ui.find({ type: 'Text', text: 'Две' })).toBeDefined()
 
@@ -1354,11 +1359,11 @@ for (const surface of SURFACES) {
     await clock.advance(120000)
     expect(disk.reads).toBe(atStart + 1)
     expect(await ui.find({ type: 'Text', text: 'Три' })).toBeUndefined()
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await label(ui)).toBe('Заметки. В этой сессии: 2. В проекте: 2')
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await ui.find({ type: 'Text', text: 'Три' })).toBeDefined()
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await label(ui)).toBe('Заметки. В этой сессии: 3. В проекте: 3')
     await ui.unmount()
   })
@@ -1366,7 +1371,7 @@ for (const surface of SURFACES) {
   test(`a note gone from the file is not written over (${surface})`, async ($, on) => {
     const { disk, clock } = world(on, [project(), '', header('Починка'), '- [ ] Старая', ''].join('\n'))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'done:') })
     const outside = [project(), '', header('Починка'), '- [ ] Уже другая', ''].join('\n')
     disk.put(outside)
@@ -1390,7 +1395,7 @@ for (const surface of SURFACES) {
 
     const opened = await command($, '  ')
     expect(opened.text).toBe('Панель заметок открыта')
-    expect(await chevron(ui)).toBe('∨')
+    expect(await panelOpen(ui)).toBe(true)
     expect(await theField(ui)).toBeUndefined()
     await ui.unmount()
   })
@@ -1405,7 +1410,7 @@ for (const surface of SURFACES) {
       return { isFilled: true }
     })
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'fill:') })
     expect(fills).toEqual([{ text: '\nПроверить логи', mode: 'append' }])
     expect(await ui.find({ type: 'Text', text: 'Проверить логи' })).toBeDefined()
@@ -1422,7 +1427,7 @@ for (const surface of SURFACES) {
       return { isFilled: true }
     })
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const before = await keyOf(ui, 'fill:')
     await ui.press({ key: before })
     expect(fills).toEqual(['Проверить логи'])
@@ -1449,7 +1454,7 @@ for (const surface of SURFACES) {
       return { value: { isCopied: false, reason: 'no-clipboard' } }
     })
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: await keyOf(ui, 'fill:') })
     expect(disk.copies).toEqual(['Проверить "логи"\nи метрики'])
     expect(disk.runs.filter(argv => argv[0] === 'osascript')).toEqual([
@@ -1493,23 +1498,23 @@ for (const surface of SURFACES) {
     const initial = [project(), '', header(STAMP), '- [ ] Одна', ''].join('\n')
     const { disk } = world(on, initial)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(disk.text()).toBe(initial)
 
     disk.transcripts.set(TRANSCRIPT, titled('Починка корзины'))
     await ui.redraw()
-    await ui.press({ key: 'head:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.redraw()
     expect(disk.runs).toEqual([])
     expect(disk.text()).toBe(initial)
 
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(disk.runs).toHaveLength(1)
     expect(disk.text()).toBe([project(), '', header('Починка корзины'), '- [ ] Одна', ''].join('\n'))
     const puts = disk.puts()
 
-    await ui.press({ key: 'head:toggle' })
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
+    await ui.press({ key: 'toggle' })
     expect(disk.puts()).toBe(puts)
     expect(disk.toasts).toEqual([])
     await ui.unmount()
@@ -1548,7 +1553,7 @@ for (const surface of SURFACES) {
     disk.transcripts.set(TRANSCRIPT, titled('Починка корзины'))
     on('session.end', (_, e) => ({ sessionId: e.sessionId }))
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: 'mode:project' })
     await ui.press({ key: 'head:add' })
     await enter(ui, 'Старая сессия')
@@ -1558,7 +1563,7 @@ for (const surface of SURFACES) {
     await $.session.end({ reason: 'clear', sessionId: SESSION, resume: { id: SESSION } })
     disk.sessionId = 'sess-2'
     expect(await label(ui)).toBe('Заметки. В проекте: 1')
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await theField(ui)).toBeUndefined()
     expect((await ui.find({ key: 'mode:session' }))?.props).toMatchObject({
       label: 'Сессия',
@@ -1587,7 +1592,7 @@ for (const surface of SURFACES) {
       [project(), '', header('Починка'), '- [ ] Первая', '- [ ] Вторая', ''].join('\n'),
     )
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
 
     await ui.press({ key: await keyOf(ui, 'edit:', 0) })
     const key = await fieldKey(ui)
@@ -1614,7 +1619,7 @@ for (const surface of SURFACES) {
   test(`a failed save keeps the field and its text (${surface})`, async ($, on) => {
     const { disk } = world(on)
     const ui = await start($, surface)
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     await ui.press({ key: 'head:add' })
     const key = await fieldKey(ui)
     disk.isWriteDenied = true
@@ -1636,7 +1641,7 @@ for (const surface of SURFACES) {
   test(`a long list is drawn whole, with no buffers and no height (${surface})`, async ($, on) => {
     world(on, LONG)
     const ui = await start($, surface, { offset: 0, bodyRows: 12 })
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     const panel = await ui.find({ type: 'Box' })
     expect(panel?.props).toMatchObject({ flexDirection: 'column', width: '100%' })
     expect(panel?.props.gap).toBeUndefined()
@@ -1658,7 +1663,7 @@ for (const surface of SURFACES) {
     world(on, LONG)
     const settled = settles(on)
     const ui = await start($, surface, { offset: 0, bodyRows: 12 })
-    await ui.press({ key: 'fold:toggle' })
+    await ui.press({ key: 'toggle' })
     expect(await scroll($, { offset: 3, by: 3 })).toEqual({})
     expect(await scroll($, { offset: 0, by: -3 })).toEqual({})
     expect(settled).toEqual([3, 0])

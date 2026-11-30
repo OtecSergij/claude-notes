@@ -519,8 +519,10 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row" justifyContent="space-between" width="100%">
           {label}
           <Box flexDirection="row" gap={1}>
-            <Button key="fold:add" label="+" onPress={() => openWithField($)} />
-            <Button key="fold:toggle" label="∧" onPress={() => openPanel($)} />
+            <Button key="fold:add" plain label="+" onPress={() => openWithField($)} />
+            {/* The header's ≡ keeps this key, so Desktop leaves the focus on it
+                across the redraw and a second Enter folds the panel again. */}
+            <Button key="toggle" plain label="≡" onPress={() => openPanel($)} />
           </Box>
         </Box>
       )
@@ -548,7 +550,7 @@ export const register: Register = (on, options) => {
               await commitField($, value)
             }}
           />
-          <Box flexDirection="row" justifyContent="flex-end" gap={1}>
+          <Box flexDirection="row" justifyContent="flex-end">
             <Button key="field:reset" plain label="✕" onPress={() => cancelField($)} />
             <Button key="field:save" plain label="✓" onPress={() => confirmField($)} />
           </Box>
@@ -642,10 +644,12 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row" gap={1}>
           <Button
             key="head:add"
+            plain
             label="+"
             onPress={async () => focusField($, await openField($, { kind: 'new' }))}
           />
-          <Button key="head:toggle" label="∨" onPress={() => update($, isOpen, () => false)} />
+          {/* Not plain only here: its background is the sign that the panel is open. */}
+          <Button key="toggle" label="≡" onPress={() => update($, isOpen, () => false)} />
         </Box>
       </Box>
     )
