@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-code'
+import type { EngineInterface, Register, RenderChildren, RenderSurface, Timer } from 'claude-code'
 
 import type { NotesField, NotesFile, NotesMode, NotesNoteRef, NotesPending } from '../types'
 import {
@@ -43,6 +43,27 @@ const DONE_MS = 5000
 const GAP = 1
 const FIELD_ROWS = 3
 const TITLE_MARK = '"type":"custom-title"'
+
+// Desktop draws a Button's label as plain text and dims it by color, which an
+// emoji 🗑 ignores, and no Mac font has a one-color wastebasket; so Desktop gets
+// a drawn trash in its own icon colors. The colors were read off the band in
+// the light theme; the dark ones are an estimate. The lines are thinner than
+// the color alone asks, so the outline weighs no more than ✎ beside it.
+const trashSvg = (light: string, dark: string) =>
+  '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="-4 -4 32 32">' +
+  `<style>path{fill:none;stroke:${light};stroke-width:1;stroke-linecap:round;stroke-linejoin:round}` +
+  `@media (prefers-color-scheme: dark){path{stroke:${dark}}}</style>` +
+  '<path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>' +
+  '<path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6M14 11v6"/>' +
+  '</svg>'
+const TRASH_DIM = trashSvg('#616161', '#9c9a92')
+// A figure space is as wide as ≡ and + in Desktop's font, so the trash's
+// buttons and their hover background come out the size of theirs.
+const BLANK = '\u2007'
+const TRASH_BRIGHT = trashSvg('#181818', '#f5f4ef')
+// Desktop sizes a Button to its label, capped at the Box it stands in: a label
+// wider than any band makes the Button as wide as that Box.
+const WIDE = '\u2003'.repeat(400)
 
 const LOAD = crypto.randomUUID()
 const timers = new Map<string, Timer>()
@@ -498,7 +519,33 @@ export const register: Register = (on, options) => {
     const sessionCount = countOf(own, here.root, live)
     if (!open && sessionCount === 0 && options.showButton === 'with-notes') return next(e)
 
-    const { Box, Button, Input, Link, Markdown, Text } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Box, Button, Input, Link, Markdown, Text } = elements
+    const Svg = 'Svg' in elements ? elements.Svg : undefined
+    // In Desktop's font ✎ is wider than +, and both stand flush against buttons of
+    // one width (≡ above the trash), so a bare + sits right of ✎'s center; two
+    // six-per-em spaces bring its button to ✎'s width.
+    const addLabel = e.surface === 'desktop' ? '\u2006+\u2006' : '+'
+    // On Desktop a press on the folded row's text or empty space, or on the empty middle
+    // of the header, does what ≡ does. Desktop ends an overlong label with an ellipsis, so
+    // the Button reaches past a clipping Box that hides that end. It keeps no hover
+    // background, or the whole header would flash grey each time the pointer crossed it.
+    const pressArea =
+      e.surface === 'desktop'
+        ? (key: string, onPress: () => void) => (
+            <Box position="absolute" top={0} bottom={0} left={0} right={0} overflow="hidden">
+              <Box position="absolute" top={0} bottom={0} left={0} right={-8} alignItems="center">
+                <Button
+                  key={key}
+                  plain
+                  label={WIDE}
+                  hover={{ scope: 'notes-press-area', backgroundColor: '#0000' }}
+                  onPress={onPress}
+                />
+              </Box>
+            </Box>
+          )
+        : undefined
     if (!open) {
       const projectCount = countOf(all, here.root, live)
       const label =
@@ -517,9 +564,16 @@ export const register: Register = (on, options) => {
 
       return (
         <Box flexDirection="row" justifyContent="space-between" width="100%">
-          {label}
-          <Box flexDirection="row" gap={1}>
-            <Button key="fold:add" plain label="+" onPress={() => openWithField($)} />
+          {pressArea === undefined ? (
+            label
+          ) : (
+            <Box flexGrow={1} flexShrink={1}>
+              {label}
+              {pressArea('fold:area', () => openPanel($))}
+            </Box>
+          )}
+          <Box flexDirection="row">
+            <Button key="fold:add" plain label={addLabel} onPress={() => openWithField($)} />
             {/* The header's ≡ keeps this key, so Desktop leaves the focus on it
                 across the redraw and a second Enter folds the panel again. */}
             <Button key="toggle" plain label="≡" onPress={() => openPanel($)} />
@@ -551,12 +605,42 @@ export const register: Register = (on, options) => {
             }}
           />
           <Box flexDirection="row" justifyContent="flex-end">
-            <Button key="field:reset" plain label="✕" onPress={() => cancelField($)} />
-            <Button key="field:save" plain label="✓" onPress={() => confirmField($)} />
+            <Button key="field:reset" plain dimColor label="✕" onPress={() => cancelField($)} />
+            <Button key="field:save" plain dimColor label="✓" onPress={() => confirmField($)} />
           </Box>
         </Box>
       )
     }
+
+    // A bare Button in the flow gives the trash a button's size and spacing. Desktop
+    // lifts a Box revealed from display:none into a floating card, so the bright
+    // trash stays drawn and is parked outside the band until the slot is hovered.
+    // The Button on top, the same size, takes the press, the focus and the hover
+    // background.
+    const over = (child: RenderChildren) => (
+      <Box position="absolute" top={0} bottom={0} left={0} right={0} justifyContent="center" alignItems="center">
+        {child}
+      </Box>
+    )
+    const trash = (Picture: NonNullable<typeof Svg>, id: string, ref: NotesNoteRef) => (
+      <Box key={`trash:${id}`} flexDirection="row">
+        <Button key={`trash-size:${id}`} plain label={BLANK} onPress={() => markDone($, ref)} />
+        {over(<Picture source={TRASH_DIM} alt="Удалить" width={22} height={22} />)}
+        <Box
+          position="absolute"
+          top={0}
+          bottom={0}
+          left={-400}
+          right={400}
+          justifyContent="center"
+          alignItems="center"
+          hover={{ left: 0, right: 0 }}
+        >
+          <Picture source={TRASH_BRIGHT} alt="Удалить" width={22} height={22} />
+        </Box>
+        {over(<Button key={`done:${id}`} plain label={BLANK} onPress={() => markDone($, ref)} />)}
+      </Box>
+    )
 
     const row = (entry: Entry) => {
       if (entry.kind === 'title') {
@@ -619,7 +703,11 @@ export const register: Register = (on, options) => {
               label="✎"
               onPress={async () => focusField($, await openField($, { kind: 'edit', ref }))}
             />
-            <Button key={`done:${id}`} plain dimColor label="✕" onPress={() => markDone($, ref)} />
+            {e.surface === 'desktop' && Svg !== undefined ? (
+              trash(Svg, id, ref)
+            ) : (
+              <Button key={`done:${id}`} plain dimColor label="✕" onPress={() => markDone($, ref)} />
+            )}
           </Box>
         </Box>
       )
@@ -641,15 +729,19 @@ export const register: Register = (on, options) => {
             onPress={() => pickMode($, 'project')}
           />
         </Box>
-        <Box flexDirection="row" gap={1}>
+        {pressArea !== undefined && (
+          <Box flexGrow={1}>{pressArea('head:area', () => update($, isOpen, () => false))}</Box>
+        )}
+        {/* No gap, as in a note's row, so + stands over ✎ and ≡ over the trash;
+            the folded row matches, so opening moves neither. */}
+        <Box flexDirection="row">
           <Button
             key="head:add"
             plain
-            label="+"
+            label={addLabel}
             onPress={async () => focusField($, await openField($, { kind: 'new' }))}
           />
-          {/* Not plain only here: its background is the sign that the panel is open. */}
-          <Button key="toggle" label="≡" onPress={() => update($, isOpen, () => false)} />
+          <Button key="toggle" plain label="≡" onPress={() => update($, isOpen, () => false)} />
         </Box>
       </Box>
     )

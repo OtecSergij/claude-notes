@@ -1,6 +1,6 @@
 {
   "name": "notes",
-  "version": "0.18.0",
+  "version": "0.24.0",
   "description": "Личные заметки «на потом» в строке над полем ввода. Хранятся в ~/.claude/notes.md и не уходят модели.",
   "types": "./types/index.d.ts",
   "userConfig": {

@@ -19,6 +19,10 @@ const ROOT = '/work/shop'
 const SESSION = 'sess-1'
 const TRANSCRIPT = `${PROJECTS}/-work-shop/${SESSION}.jsonl`
 const SURFACES = ['terminal', 'desktop'] as const
+// Desktop's + carries two six-per-em spaces, to stand as wide as ✎ below it.
+const plus = (surface: string): string => (surface === 'desktop' ? '\u2006+\u2006' : '+')
+const WIDE = '\u2003'.repeat(400)
+const areaKeys = (surface: string, key: string): string[] => (surface === 'desktop' ? [key] : [])
 
 const BAND = {
   plugin: 'notes',
@@ -210,19 +214,17 @@ const joined = (node: unknown): string =>
     ? String(node)
     : ((node as { children?: unknown[] }).children ?? []).map(joined).join('')
 
-// The folded row's ≡ is plain; the header's has a background.
+// Only the open panel draws the mode buttons.
 const label = async (ui: Mounted): Promise<string | undefined> => {
-  if ((await ui.find({ key: 'toggle' }))?.props.plain !== true) return undefined
+  if ((await ui.find({ key: 'toggle' })) === undefined) return undefined
+  if ((await ui.find({ key: 'mode:session' })) !== undefined) return undefined
   const shown = await ui.find({ type: 'Text' })
 
   return shown === undefined ? undefined : joined(shown)
 }
 
-const panelOpen = async (ui: Mounted): Promise<boolean> => {
-  const toggle = await ui.find({ key: 'toggle' })
-
-  return toggle !== undefined && toggle.props.plain === undefined
-}
+const panelOpen = async (ui: Mounted): Promise<boolean> =>
+  (await ui.find({ key: 'mode:session' })) !== undefined
 
 const texts = async (ui: Mounted): Promise<string[]> =>
   (await ui.findAll({ type: 'Text' })).map(text => text.text)
@@ -250,15 +252,22 @@ const fieldKey = async (ui: Mounted): Promise<string> => {
 const fieldValue = async (ui: Mounted): Promise<unknown> => (await theField(ui))?.props.value
 
 // ✕ and ✓ act whatever the text, so neither is ever drawn as idle.
-const undimmed = async (ui: Mounted): Promise<void> => {
+const dimmedField = async (ui: Mounted): Promise<void> => {
   for (const key of ['field:reset', 'field:save']) {
     const button = await ui.find({ key })
     expect(button).toBeDefined()
-    expect(button?.props).not.toHaveProperty('dimColor')
+    expect(button?.props.dimColor).toBe(true)
   }
 }
 
 type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }
+
+// On Desktop the folded label shares a Box with the press area laid over it.
+const foldedLabel = async (ui: Mounted): Promise<Drawn | undefined> => {
+  const first = (await ui.find({ type: 'Box' }))?.children[0] as Drawn | undefined
+
+  return first?.type === 'Box' ? (first.children?.[0] as Drawn | undefined) : first
+}
 
 // Of the buttons only ↺ is shown: it is all a done row has to tell it by.
 const shownIn = (node: unknown): string[] => {
@@ -391,7 +400,8 @@ for (const surface of SURFACES) {
       button.props.plain,
     ])
     expect(folded).toEqual([
-      ['fold:add', '+', true],
+      ...(surface === 'desktop' ? [['fold:area', WIDE, true]] : []),
+      ['fold:add', plus(surface), true],
       ['toggle', '≡', true],
     ])
     expect(await label(ui)).toBe('Заметки. В этой сессии: 2. В проекте: 3')
@@ -408,7 +418,7 @@ for (const surface of SURFACES) {
     const ui = await start($, surface)
     expect(await label(ui)).toBe('Заметки. В проекте: 1')
     expect((await ui.find({ key: 'toggle' }))?.props.label).toBe('≡')
-    expect((await ui.find({ key: 'fold:add' }))?.props.label).toBe('+')
+    expect((await ui.find({ key: 'fold:add' }))?.props.label).toBe(plus(surface))
     await ui.unmount()
   })
 
@@ -440,8 +450,9 @@ for (const surface of SURFACES) {
     world(on, MIXED)
     const ui = await start($, surface)
     const row = await ui.find({ type: 'Box' })
-    expect(row?.children.map(child => (child as Drawn).type)).toEqual(['Text', 'Box'])
-    const shown = row?.children[0] as Drawn | undefined
+    expect(row?.children.map(child => (child as Drawn).type)).toEqual([surface === 'desktop' ? 'Box' : 'Text', 'Box'])
+    const shown = await foldedLabel(ui)
+    expect(shown?.type).toBe('Text')
     expect(shown?.props).not.toHaveProperty('dimColor')
     expect(runsOf(shown)).toEqual([
       { type: 'Text', dimColor: true, text: 'В этой сессии:' },
@@ -454,7 +465,7 @@ for (const surface of SURFACES) {
   test(`the folded label has only В проекте: dim while this session has no notes (${surface})`, async ($, on) => {
     world(on, OTHERS_ONLY)
     const ui = await start($, surface)
-    const shown = (await ui.find({ type: 'Box' }))?.children[0] as Drawn | undefined
+    const shown = await foldedLabel(ui)
     expect(shown?.type).toBe('Text')
     expect(shown?.props).not.toHaveProperty('dimColor')
     expect(runsOf(shown)).toEqual([{ type: 'Text', dimColor: true, text: 'В проекте:' }])
@@ -465,7 +476,7 @@ for (const surface of SURFACES) {
   test(`the folded label has nothing dim while the project has no notes (${surface})`, async ($, on) => {
     world(on, [project('/work/blog'), '', header('Пост', 'sess-9'), '- [ ] Другой проект', ''].join('\n'))
     const ui = await start($, surface)
-    const shown = (await ui.find({ type: 'Box' }))?.children[0] as Drawn | undefined
+    const shown = await foldedLabel(ui)
     expect(shown?.type).toBe('Text')
     expect(shown?.props).not.toHaveProperty('dimColor')
     expect(runsOf(shown)).toEqual([])
@@ -473,31 +484,49 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`the folded + and ≡ have no background and the header's gap between them (${surface})`, async ($, on) => {
+  test(`the folded + and ≡ have no background and no gap, as in the header (${surface})`, async ($, on) => {
     world(on, MIXED)
     const ui = await start($, surface)
     expect((await ui.find({ type: 'Box' }))?.children[1]).toMatchObject({
       type: 'Box',
-      props: { flexDirection: 'row', gap: 1 },
+      props: { flexDirection: 'row' },
       children: [
-        { type: 'Button', props: { key: 'fold:add', label: '+' } },
+        { type: 'Button', props: { key: 'fold:add', label: plus(surface) } },
         { type: 'Button', props: { key: 'toggle', label: '≡' } },
       ],
     })
+    expect((await ui.find({ type: 'Box' }))?.children[1]).not.toHaveProperty(['props', 'gap'])
     expect((await ui.find({ key: 'fold:add' }))?.props.plain).toBe(true)
     expect((await ui.find({ key: 'toggle' }))?.props.plain).toBe(true)
 
     await ui.press({ key: 'toggle' })
-    expect((await ui.find({ type: 'Box' }))?.children[0]).toMatchObject({
-      children: [
-        { type: 'Box' },
-        {
-          type: 'Box',
-          props: { flexDirection: 'row', gap: 1 },
-          children: [{ props: { key: 'head:add' } }, { props: { key: 'toggle' } }],
-        },
-      ],
+    const head = ((await ui.find({ type: 'Box' }))?.children[0] as Drawn | undefined)?.children ?? []
+    expect(head).toHaveLength(surface === 'desktop' ? 3 : 2)
+    const right = head[head.length - 1]
+    expect(right).toMatchObject({
+      type: 'Box',
+      props: { flexDirection: 'row' },
+      children: [{ props: { key: 'head:add' } }, { props: { key: 'toggle' } }],
     })
+    expect(right).not.toHaveProperty(['props', 'gap'])
+    await ui.unmount()
+  })
+
+  test(`a press on the folded row or the header's middle does what ≡ does, on Desktop alone (${surface})`, async ($, on) => {
+    world(on, MIXED)
+    const ui = await start($, surface)
+    if (surface === 'terminal') {
+      expect(await ui.find({ key: 'fold:area' })).toBeUndefined()
+      await ui.press({ key: 'toggle' })
+      expect(await ui.find({ key: 'head:area' })).toBeUndefined()
+    } else {
+      await ui.press({ key: 'fold:area' })
+      expect(await panelOpen(ui)).toBe(true)
+      expect(await theField(ui)).toBeUndefined()
+      await ui.press({ key: 'head:area' })
+      expect(await panelOpen(ui)).toBe(false)
+      expect(await label(ui)).toBe('Заметки. В этой сессии: 2. В проекте: 3')
+    }
     await ui.unmount()
   })
 
@@ -541,7 +570,7 @@ for (const surface of SURFACES) {
     },
   )
 
-  test(`the header has Сессия and Проект, + and ≡ on the right; only ≡ has a background (${surface})`, async ($, on) => {
+  test(`the header has Сессия and Проект, + and ≡ on the right, both bare (${surface})`, async ($, on) => {
     world(on, MIXED)
     const ui = await start($, surface)
     await ui.press({ key: 'toggle' })
@@ -558,13 +587,19 @@ for (const surface of SURFACES) {
     expect(head).toMatchObject({ props: { justifyContent: 'space-between' } })
     const add = await ui.find({ key: 'head:add' })
     const fold = await ui.find({ key: 'toggle' })
-    expect(add?.props).toMatchObject({ label: '+' })
+    expect(add?.props).toMatchObject({ label: plus(surface) })
     expect(add?.props.plain).toBe(true)
     expect(fold?.props.label).toBe('≡')
-    expect(fold?.props.plain).toBeUndefined()
+    expect(fold?.props.plain).toBe(true)
     expect(fold?.props.role).toBeUndefined()
     const buttons = (await ui.findAll({ type: 'Button' })).map(button => button.key)
-    expect(buttons.slice(0, 4)).toEqual(['mode:session', 'mode:project', 'head:add', 'toggle'])
+    expect(buttons.slice(0, surface === 'desktop' ? 5 : 4)).toEqual([
+      'mode:session',
+      'mode:project',
+      ...areaKeys(surface, 'head:area'),
+      'head:add',
+      'toggle',
+    ])
     expect(await ui.find({ type: 'Text', text: 'Чужая заметка' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'Починка' })).toBeUndefined()
 
@@ -585,11 +620,14 @@ for (const surface of SURFACES) {
     const ui = await start($, surface)
     await ui.press({ key: 'toggle' })
     const head = async () =>
-      (await ui.findAll({ type: 'Button' })).slice(0, 4).map(button => button.props.label)
-    expect(await head()).toEqual(['Сессия', 'Проект', '+', '≡'])
+      (await ui.findAll({ type: 'Button' }))
+        .filter(button => button.key !== 'head:area')
+        .slice(0, 4)
+        .map(button => button.props.label)
+    expect(await head()).toEqual(['Сессия', 'Проект', plus(surface), '≡'])
 
     await ui.press({ key: 'mode:project' })
-    expect(await head()).toEqual(['Сессия', 'Проект', '+', '≡'])
+    expect(await head()).toEqual(['Сессия', 'Проект', plus(surface), '≡'])
     await ui.unmount()
   })
 
@@ -608,7 +646,7 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`+ puts an empty field first in the list, ✕ and ✓ under it never dim (${surface})`, async ($, on) => {
+  test(`+ puts an empty field first in the list, ✕ and ✓ under it dim (${surface})`, async ($, on) => {
     const { disk } = world(on, MIXED)
     const ui = await start($, surface)
     await ui.press({ key: 'toggle' })
@@ -653,7 +691,7 @@ for (const surface of SURFACES) {
     expect(row?.children[1]).not.toHaveProperty(['props', 'gap'])
     expect((await ui.find({ key: 'field:reset' }))?.props.plain).toBe(true)
     expect((await ui.find({ key: 'field:save' }))?.props.plain).toBe(true)
-    await undimmed(ui)
+    await dimmedField(ui)
 
     await ui.press({ key: 'mode:session' })
     expect(await rowsShown(ui)).toEqual(['[field]', 'Своя первая', 'Своя вторая'])
@@ -680,7 +718,7 @@ for (const surface of SURFACES) {
     expect(await fieldValue(ui)).toBe('')
     await ui.press({ key: 'mode:project' })
     expect(await fieldValue(ui)).toBe('')
-    await undimmed(ui)
+    await dimmedField(ui)
 
     const shown = disk.stateWrites.length
     await typeIn(ui, '')
@@ -848,13 +886,13 @@ for (const surface of SURFACES) {
     expect(edit?.props).toMatchObject({ rows: 3, value: 'Вторая' })
     expect(edit?.props).not.toHaveProperty('submitLabel')
     expect(edit?.props.placeholder).toBeUndefined()
-    await undimmed(ui)
+    await dimmedField(ui)
     await typeIn(ui, 'Вторая правка')
 
     await ui.press({ key: 'head:add' })
     expect(await rowsShown(ui)).toEqual(['[field]', 'Первая', 'Вторая', 'Третья'])
     expect((await theField(ui))?.props).toMatchObject({ value: '', placeholder: 'Новая заметка' })
-    await undimmed(ui)
+    await dimmedField(ui)
     expect(disk.text()).toBe(initial)
 
     await typeIn(ui, 'Черновик')
@@ -862,7 +900,7 @@ for (const surface of SURFACES) {
     expect(await rowsShown(ui)).toEqual(['[field]', 'Вторая', 'Третья'])
     expect(await fieldValue(ui)).toBe('Первая')
     expect((await theField(ui))?.props.placeholder).toBeUndefined()
-    await undimmed(ui)
+    await dimmedField(ui)
     expect(disk.text()).toBe(initial)
 
     await ui.press({ key: await keyOf(ui, 'edit:', 1) })
@@ -887,7 +925,7 @@ for (const surface of SURFACES) {
     const back = await fieldKey(ui)
     expect(back).not.toBe(first)
     expect(await fieldValue(ui)).toBe('Не забыть')
-    await undimmed(ui)
+    await dimmedField(ui)
     expect(await rowsShown(ui)).toEqual(['[field]', 'Первая'])
 
     await ui.press({ key: 'toggle' })
@@ -907,7 +945,7 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'toggle' })
     expect(await fieldValue(ui)).toBe('Первая\nправка')
     expect(await rowsShown(ui)).toEqual(['Не забыть', '[field]'])
-    await undimmed(ui)
+    await dimmedField(ui)
     await ui.unmount()
   })
 
@@ -935,7 +973,7 @@ for (const surface of SURFACES) {
       'Своя вторая',
     ])
     expect(await fieldValue(ui)).toBe('')
-    await undimmed(ui)
+    await dimmedField(ui)
     await ui.unmount()
   })
 
@@ -1044,26 +1082,45 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`✎ and ✕ share a row Box with no gap, ✕ last (${surface})`, async ($, on) => {
+  test(`✎ and the delete control share a row Box with no gap, delete last (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n'))
     const ui = await start($, surface)
     await ui.press({ key: 'toggle' })
     const right = (await firstRow(ui))?.children?.[2] as Drawn | undefined
     expect(right?.type).toBe('Box')
     expect(right?.props).toEqual({ flexDirection: 'row' })
-    const buttons = (right?.children ?? []) as Drawn[]
-    expect(buttons.map(button => button.props.label)).toEqual(['✎', '✕'])
-    expect(String(buttons[1]?.props.key)).toStartWith('done:')
-    expect(buttons[1]?.props.plain).toBe(true)
+    const [edit, del] = (right?.children ?? []) as Drawn[]
+    expect(edit?.props.label).toBe('✎')
+    if (surface === 'terminal') {
+      expect(del).toMatchObject({ type: 'Button', props: { label: '✕', plain: true } })
+      expect(String(del?.props.key)).toStartWith('done:')
+    } else {
+      expect(del?.type).toBe('Box')
+      expect(String(del?.props.key)).toStartWith('trash:')
+      const [size, dim, bright, top] = (del?.children ?? []) as Drawn[]
+      expect(size).toMatchObject({ type: 'Button', props: { plain: true, label: '\u2007' } })
+      expect(dim?.props).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 })
+      expect(String((dim?.children?.[0] as Drawn | undefined)?.props.source)).toContain('#616161')
+      expect(bright?.props).toMatchObject({ position: 'absolute', left: -400, right: 400 })
+      expect((bright as { hover?: unknown } | undefined)?.hover).toEqual({ left: 0, right: 0 })
+      expect(bright?.props).not.toHaveProperty('display')
+      expect(String((bright?.children?.[0] as Drawn | undefined)?.props.source)).toContain('#181818')
+      const press = top?.children?.[0] as Drawn | undefined
+      expect(press).toMatchObject({ type: 'Button', props: { plain: true, label: '\u2007' } })
+      expect(String(press?.props.key)).toStartWith('done:')
+    }
     await ui.unmount()
   })
 
-  test(`→, ✎ and ✕ are dim (${surface})`, async ($, on) => {
+  test(`→, ✎ and the delete control are dim (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Позвонить', ''].join('\n'))
     const ui = await start($, surface)
     await ui.press({ key: 'toggle' })
-    for (const prefix of ['fill:', 'edit:', 'done:']) {
+    for (const prefix of surface === 'terminal' ? ['fill:', 'edit:', 'done:'] : ['fill:', 'edit:']) {
       expect((await ui.find({ key: await keyOf(ui, prefix) }))?.props.dimColor).toBe(true)
+    }
+    if (surface === 'desktop') {
+      expect(await ui.find({ type: 'Svg', props: { source: /#616161/ } })).toBeDefined()
     }
     await ui.unmount()
   })
@@ -1319,7 +1376,7 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`the folded buttons are bare, and in the open panel only ≡ and the modes have a background (${surface})`, async ($, on) => {
+  test(`the folded buttons are bare, and in the open panel only the modes have a background (${surface})`, async ($, on) => {
     world(on, [project(), '', header('Починка'), '- [ ] Одна', '- [ ] Две', '- [ ] Три', ''].join('\n'))
     const ui = await start($, surface)
     await ui.press({ key: 'toggle' })
@@ -1328,14 +1385,21 @@ for (const surface of SURFACES) {
         .filter(button => button.props.plain === true)
         .map(button => String(button.props.label))
         .sort()
-    expect(await bare()).toEqual(['+', '→', '→', '→', '✎', '✎', '✎', '✕', '✕', '✕'].sort())
+    // Desktop's trash is a drawing between two bare Buttons with a blank label.
+    const del = surface === 'terminal' ? ['✕'] : ['\u2007', '\u2007']
+    const notes = [...del, ...del, ...del]
+    // Desktop's press area over the header's middle, then over the folded row.
+    const area = surface === 'desktop' ? [WIDE] : []
+    expect(await bare()).toEqual([...area, plus(surface), '≡', '→', '→', '→', '✎', '✎', '✎', ...notes].sort())
 
     await ui.press({ key: 'head:add' })
-    expect(await bare()).toEqual(['+', '→', '→', '→', '✎', '✎', '✎', '✕', '✕', '✕', '✕', '✓'].sort())
+    expect(await bare()).toEqual(
+      [...area, plus(surface), '≡', '→', '→', '→', '✎', '✎', '✎', ...notes, '✕', '✓'].sort(),
+    )
 
     await ui.press({ key: 'toggle' })
     expect(await theField(ui)).toBeUndefined()
-    expect(await bare()).toEqual(['+', '≡'].sort())
+    expect(await bare()).toEqual([...area, plus(surface), '≡'].sort())
     expect(await label(ui)).toBe('Заметки. В этой сессии: 3. В проекте: 3')
     await ui.unmount()
   })
@@ -1671,3 +1735,42 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
+
+test(`Desktop's press area is a bare blank Button with no hover background, cut short of +`, async ($, on) => {
+  world(on, MIXED)
+  const ui = await start($, 'desktop')
+  const area = (clip: Drawn | undefined): unknown => {
+    expect(clip?.props).toEqual({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, overflow: 'hidden' })
+    const reach = clip?.children?.[0] as Drawn | undefined
+    expect(reach?.props).toEqual({
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 0,
+      right: -8,
+      alignItems: 'center',
+    })
+    const press = reach?.children?.[0] as Drawn | undefined
+    expect(press).toMatchObject({ type: 'Button', props: { plain: true, label: WIDE } })
+    expect(press?.props).not.toHaveProperty('dimColor')
+    // ui.find leaves hover out; the drawn tree keeps it.
+    expect((press as { hover?: unknown } | undefined)?.hover).toEqual({
+      scope: 'notes-press-area',
+      backgroundColor: '#0000',
+    })
+
+    return press?.props.key
+  }
+
+  const folded = (await ui.find({ type: 'Box' }))?.children[0] as Drawn | undefined
+  expect(folded?.props).toEqual({ flexGrow: 1, flexShrink: 1 })
+  expect((folded?.children?.[0] as Drawn | undefined)?.type).toBe('Text')
+  expect(area(folded?.children?.[1] as Drawn | undefined)).toBe('fold:area')
+
+  await ui.press({ key: 'toggle' })
+  const head = (await ui.find({ type: 'Box' }))?.children[0] as Drawn | undefined
+  const middle = head?.children?.[1] as Drawn | undefined
+  expect(middle?.props).toEqual({ flexGrow: 1 })
+  expect(area(middle?.children?.[0] as Drawn | undefined)).toBe('head:area')
+  await ui.unmount()
+})
