@@ -262,6 +262,18 @@ const dimmedField = async (ui: Mounted): Promise<void> => {
 
 type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }
 
+// The terminal draws a rule as Markdown ---, Desktop as a filled Box of the mod's own.
+const DESKTOP_RULE = { marginY: 1, height: 0.02, backgroundColor: 'promptBorderShimmer' }
+const isRule = (node: unknown): boolean => {
+  const { type, props } = node as Drawn
+
+  return type === 'Markdown'
+    ? props.text === '---'
+    : type === 'Box' && props.backgroundColor === DESKTOP_RULE.backgroundColor
+}
+const rulesIn = async (ui: Mounted): Promise<unknown[]> =>
+  [...(await ui.findAll({ type: 'Markdown' })), ...(await ui.findAll({ type: 'Box' }))].filter(isRule)
+
 // On Desktop the folded label shares a Box with the press area laid over it.
 const foldedLabel = async (ui: Mounted): Promise<Drawn | undefined> => {
   const first = (await ui.find({ type: 'Box' }))?.children[0] as Drawn | undefined
@@ -297,6 +309,7 @@ const listRows = async (ui: Mounted): Promise<string[]> => {
 
   return (list?.children ?? []).map(child => {
     const { type, props, children = [] } = child as Drawn
+    if (isRule(child)) return '---'
     if (type === 'Markdown') return String(props.text)
     if (type === 'Text') return `# ${shownIn(child).join('')}`
     if (type === 'Box' && children.length === 0) {
@@ -537,10 +550,27 @@ for (const surface of SURFACES) {
     const panel = await ui.find({ type: 'Box' })
     expect(panel?.props.gap).toBeUndefined()
     expect(panel?.props.paddingTop).toBeUndefined()
-    expect((panel?.children[1] as { children?: unknown[] } | undefined)?.children?.[0]).toMatchObject({
-      type: 'Markdown',
-      props: { text: '---' },
-    })
+    expect((panel?.children[1] as { children?: unknown[] } | undefined)?.children?.[0]).toMatchObject(
+      surface === 'desktop' ? { type: 'Box', props: DESKTOP_RULE } : { type: 'Markdown', props: { text: '---' } },
+    )
+    await ui.unmount()
+  })
+
+  test(`a rule is Markdown in the terminal, and on Desktop the mod's own thin Box in the border color, half a row clear each side (${surface})`, async ($, on) => {
+    world(on, [project(), '', header('Починка'), '- [ ] Одна', '- [ ] Две', ''].join('\n'))
+    const ui = await start($, surface)
+    await ui.press({ key: 'toggle' })
+    const rules = (await rulesIn(ui)) as Drawn[]
+    expect(rules).toHaveLength(2)
+    for (const rule of rules) {
+      if (surface === 'desktop') {
+        expect(rule.type).toBe('Box')
+        expect(rule.props).toEqual(DESKTOP_RULE)
+        expect(rule.children ?? []).toHaveLength(0)
+      } else {
+        expect(rule).toMatchObject({ type: 'Markdown', props: { text: '---' } })
+      }
+    }
     await ui.unmount()
   })
 
@@ -1164,7 +1194,10 @@ for (const surface of SURFACES) {
     expect(undo?.props.plain).toBe(true)
     const list = (await ui.find({ type: 'Box' }))?.children[1]
     expect(list).toMatchObject({
-      children: [{ type: 'Markdown' }, { type: 'Box', children: [{ type: 'Button' }] }],
+      children: [
+        surface === 'desktop' ? { type: 'Box', props: DESKTOP_RULE } : { type: 'Markdown' },
+        { type: 'Box', children: [{ type: 'Button' }] },
+      ],
     })
     expect((await ui.find({ key: 'mode:session' }))?.props.label).toBe('Сессия')
 
@@ -1298,8 +1331,7 @@ for (const surface of SURFACES) {
     const ui = await start($, surface)
     await ui.press({ key: 'toggle' })
     expect(await listRows(ui)).toEqual(['---', 'Одна', '---', 'Две', '---', 'Три'])
-    const rules = await ui.findAll({ type: 'Markdown' })
-    expect(rules.map(rule => rule.props.text)).toEqual(['---', '---', '---'])
+    expect(await rulesIn(ui)).toHaveLength(3)
 
     await ui.press({ key: 'head:add' })
     expect(await listRows(ui)).toEqual(['---', '[field]', '---', 'Одна', '---', 'Две', '---', 'Три'])
@@ -1366,7 +1398,7 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'mode:project' })
     const sessions = ['# Вчерашняя', SPACE, 'Чужая заметка', SPACE, '# Починка', SPACE, 'Своя первая', '---', 'Своя вторая']
     expect(await listRows(ui)).toEqual(['---', ...sessions])
-    expect(await ui.findAll({ type: 'Markdown' })).toHaveLength(2)
+    expect(await rulesIn(ui)).toHaveLength(2)
 
     await ui.press({ key: 'head:add' })
     expect(await listRows(ui)).toEqual(['---', '[field]', SPACE, ...sessions])

@@ -64,6 +64,12 @@ const TRASH_BRIGHT = trashSvg('#181818', '#f5f4ef')
 // Desktop sizes a Button to its label, capped at the Box it stands in: a label
 // wider than any band makes the Button as wide as that Box.
 const WIDE = '\u2003'.repeat(400)
+// Desktop lays a Markdown rule out with the page's own text styles, and since
+// December 2026 those take its margins away and inset its ends; a filled Box
+// of the mod's own keeps the gap and the full width whatever they do. A
+// fiftieth of a row stays under one Retina pixel, so the rule comes out as
+// thin as Desktop's own.
+const RULE_HEIGHT = 0.02
 
 const LOAD = crypto.randomUUID()
 const timers = new Map<string, Timer>()
@@ -745,14 +751,19 @@ export const register: Register = (on, options) => {
         </Box>
       </Box>
     )
-    // The list has no gap of its own, since a gap would also add a row beside
-    // each rule; next to a session's title an empty Box gives that row back.
-    const between = (above: Entry, below: Entry) =>
-      above.kind === 'title' || below.kind === 'title' ? (
-        <Box marginTop={GAP} />
+    // promptBorderShimmer is the theme key Desktop maps to its border color, the
+    // one its own rule is drawn in; half a row above and below is the gap that
+    // rule used to have.
+    const rule = () =>
+      e.surface === 'desktop' ? (
+        <Box marginY={1} height={RULE_HEIGHT} backgroundColor="promptBorderShimmer" />
       ) : (
         <Markdown text="---" />
       )
+    // The list has no gap of its own, since a gap would also add a row beside
+    // each rule; next to a session's title an empty Box gives that row back.
+    const between = (above: Entry, below: Entry) =>
+      above.kind === 'title' || below.kind === 'title' ? <Box marginTop={GAP} /> : rule()
     // Desktop draws a numeric vertical space as half a row and the terminal as a
     // whole one; the empty label wants one line above and below on both.
     const line = e.surface === 'desktop' ? 2 : 1
@@ -761,14 +772,14 @@ export const register: Register = (on, options) => {
     const list =
       entries.length === 0 ? (
         <Box flexDirection="column" flexGrow={1}>
-          <Markdown text="---" />
+          {rule()}
           <Box flexDirection="row" justifyContent="center" paddingY={line}>
             <Text dimColor>Заметок нет</Text>
           </Box>
         </Box>
       ) : (
         <Box flexDirection="column" flexGrow={1}>
-          <Markdown text="---" />
+          {rule()}
           {entries.flatMap((entry, index) => {
             const above = entries[index - 1]
 
